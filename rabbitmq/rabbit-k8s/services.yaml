@@ -1,0 +1,166 @@
+# =============================================================================
+# RabbitMQ Service 配置文件
+# =============================================================================
+# 本文件定义 RabbitMQ 集群的 Kubernetes Service 配置
+#
+# Service 类型说明：
+#   - ClusterIP: 集群内部访问，提供固定 IP（默认）
+#   - NodePort: 通过节点端口外部访问，端口范围 30000-32767
+#   - LoadBalancer: 通过云厂商负载均衡器外部访问
+#   - Headless (clusterIP: None): 无头服务，直接 DNS 发现 Pod
+#
+# RabbitMQ 集群需要 3 种 Service：
+#   1. Headless Service: 用于集群节点间相互发现和通信
+#   2. LoadBalancer Service: 用于客户端访问 AMQP 和 Management
+#   3. Discovery Service: 用于 Pod 相互发现（可选，有些配置用 Headless 替代）
+# =============================================================================
+
+---
+# =============================================================================
+# Service 1: Headless Service (集群内部通信)
+# =============================================================================
+# Headless Service 的核心特点：
+#   - clusterIP: None 创建无头服务
+#   - 不分配 ClusterIP，DNS 直接解析到 Pod IP
+#   - 每个 Pod 有独立 DNS：<pod-name>.<service-name>.<namespace>.svc.cluster.local
+#
+# 用途：
+#   - RabbitMQ 集群节点通过此 DNS 相互发现
+#   - 节点间通信使用 EPMD (端口 4369) 和集群通信端口 (25672)
+# =============================================================================
+apiVersion: v1
+kind: Service
+metadata:
+  name: rabbitmq-cluster
+  namespace: rabbitmq-system
+  labels:
+    app: rabbitmq
+spec:
+  # 关键配置：clusterIP: None 使其成为 Headless Service
+  clusterIP: None
+
+  # 选择器：匹配 RabbitMQ Pod 的标签
+  selector:
+    app: rabbitmq
+
+  ports:
+  # EPMD (Erlang Port Mapper Daemon) 端口
+  # 用途：节点发现，客户端查询特定节点的端口
+  # 原理：EPMD 是 Erlang 内置的服务，当节点启动时向 EPMD 注册
+  # 集群中每个节点都运行 EPMD，客户端通过 EPMD 获取集群节点信息
+  - name: epmd
+    port: 4369
+    targetPort: 4369
+    protocol: TCP
+
+  # 集群内部通信端口
+  # 用途：RabbitMQ 集群节点间的数据同步和通信
+  # 注意：这是 RabbitMQ 特有的集群内部协议，不是 HTTP
+  - name: cluster
+    port: 25672
+    targetPort: 25672
+    protocol: TCP
+
+---
+# =============================================================================
+# Service 2: LoadBalancer Service (外部访问)
+# =============================================================================
+# 用于客户端从集群外部连接 RabbitMQ
+# 本地 Docker Desktop 会映射到 localhost，GCP GKE 会使用 Cloud Load Balancer
+#
+# 注意：RabbitMQ 客户端连接应该直连特定节点，而非通过 Service 负载均衡
+# 这是因为 RabbitMQ 协议是有状态的，消息路由与连接相关
+# 建议：客户端配置多个节点地址，失败时自动重连到其他节点
+# =============================================================================
+apiVersion: v1
+kind: Service
+metadata:
+  name: rabbitmq
+  namespace: rabbitmq-system
+  labels:
+    app: rabbitmq
+spec:
+  # LoadBalancer 类型
+  # 本地环境：映射到 localhost:5672, localhost:15672
+  # GCP 环境：创建 Cloud Load Balancer，自动分配外部 IP
+  type: LoadBalancer
+
+  selector:
+    app: rabbitmq
+
+  ports:
+  # AMQP 5672: 主要消息队列协议端口
+  # 客户端库使用此端口连接 RabbitMQ
+  # 支持 AMQP 0-9-1 和 AMQP 1.0 协议
+  - name: amqp
+    port: 5672
+    targetPort: 5672
+    protocol: TCP
+
+  # Management 15672: Web 管理界面和 HTTP API
+  # Web UI: http://host:15672
+  # HTTP API: http://host:15672/api/
+  # 可用于监控、队列管理、用户管理等
+  - name: management
+    port: 15672
+    targetPort: 15672
+    protocol: TCP
+
+  # Prometheus 监控指标端口
+  # 抓取地址: http://host:15692/metrics
+  # 格式: Prometheus 文本格式
+  # 指标包括：队列消息数、连接数、吞吐量等
+  - name: prometheus
+    port: 15692
+    targetPort: 15692
+    protocol: TCP
+
+  # RabbitMQ Stream 协议端口
+  # Stream 是 RabbitMQ 的新功能，提供更强的消息持久化和追踪能力
+  # 使用独立协议，与 AMQP 不兼容
+  - name: stream
+    port: 5552
+    targetPort: 5552
+    protocol: TCP
+
+---
+# =============================================================================
+# Service 3: Discovery Service (Pod 发现)
+# =============================================================================
+# 专门用于 RabbitMQ 集群节点相互发现的 Service
+# 与 Headless Service 类似，但明确标记为支持未就绪的 Pod
+#
+# publishNotReadyAddresses: true
+# 允许在 Pod 就绪前就将其加入 DNS
+# 这对 RabbitMQ 集群很重要，因为节点启动过程中就需要相互发现
+#
+# 注意：有些配置将 Discovery Service 合并到 Headless Service 中
+# 这里分开定义是为了更清晰地分离关注点
+# =============================================================================
+apiVersion: v1
+kind: Service
+metadata:
+  name: rabbitmq-discovery
+  namespace: rabbitmq-system
+  labels:
+    app: rabbitmq
+  annotations:
+    # 注解表示此服务应容忍未就绪的端点
+    # 确保 Pod 在启动过程中也能被其他节点发现
+    service.alpha.kubernetes.io/tolerate-unready-endpoints: "true"
+spec:
+  # 无头服务，直接指向 Pod
+  clusterIP: None
+
+  # 发布未就绪地址，允许启动阶段的 Pod 被发现
+  publishNotReadyAddresses: true
+
+  selector:
+    app: rabbitmq
+
+  ports:
+  # 只需要 EPMD 端口用于节点发现
+  - name: epmd
+    port: 4369
+    targetPort: 4369
+    protocol: TCP

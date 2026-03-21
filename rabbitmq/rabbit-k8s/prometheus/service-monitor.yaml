@@ -1,0 +1,89 @@
+# Prometheus ServiceMonitor for RabbitMQ
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: rabbitmq-monitor
+  namespace: rabbitmq-system
+  labels:
+    app: rabbitmq
+    release: prometheus  # Prometheus Operator标签
+spec:
+  selector:
+    matchLabels:
+      app: rabbitmq
+  namespaceSelector:
+    matchNames:
+    - rabbitmq-system
+  endpoints:
+  # Prometheus指标端点
+  - port: prometheus
+    path: /metrics
+    interval: 30s
+    scrapeTimeout: 10s
+  # 管理界面指标（备用）
+  - port: management
+    path: /api/metrics
+    interval: 60s
+---
+# PrometheusRule for RabbitMQ告警规则
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: rabbitmq-alerts
+  namespace: rabbitmq-system
+  labels:
+    app: rabbitmq
+    release: prometheus
+spec:
+  groups:
+  - name: rabbitmq.rules
+    rules:
+    # 内存使用率告警
+    - alert: RabbitmqHighMemoryUsage
+      expr: rabbitmq_process_resident_memory_bytes / rabbitmq_resident_memory_limit > 0.8
+      for: 5m
+      labels:
+        severity: warning
+      annotations:
+        summary: "RabbitMQ 内存使用率超过 80%"
+        description: "RabbitMQ {{ $labels.instance }} 内存使用率: {{ $value | humanizePercentage }}"
+    
+    # 磁盘空间告警
+    - alert: RabbitmqLowDiskSpace
+      expr: rabbitmq_disk_space_available_bytes / rabbitmq_disk_space_available_limit < 0.2
+      for: 5m
+      labels:
+        severity: warning
+      annotations:
+        summary: "RabbitMQ 磁盘空间不足"
+        description: "RabbitMQ {{ $labels.instance }} 可用磁盘空间低于 20%"
+    
+    # 连接数告警
+    - alert: RabbitmqHighConnectionUsage
+      expr: rabbitmq_connections > 8000
+      for: 5m
+      labels:
+        severity: warning
+      annotations:
+        summary: "RabbitMQ 连接数过高"
+        description: "RabbitMQ {{ $labels.instance }} 连接数: {{ $value }}"
+    
+    # 队列消息堆积
+    - alert: RabbitmqQueueBacklog
+      expr: rabbitmq_queue_messages > 10000
+      for: 10m
+      labels:
+        severity: warning
+      annotations:
+        summary: "RabbitMQ 队列消息堆积"
+        description: "队列 {{ $labels.queue }} 消息数: {{ $value }}"
+    
+    # 节点不可用
+    - alert: RabbitmqNodeDown
+      expr: up{job="rabbitmq"} == 0
+      for: 1m
+      labels:
+        severity: critical
+      annotations:
+        summary: "RabbitMQ 节点宕机"
+        description: "RabbitMQ 节点 {{ $labels.instance }} 不可用"

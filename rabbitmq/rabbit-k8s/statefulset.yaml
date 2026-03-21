@@ -1,0 +1,305 @@
+# =============================================================================
+# RabbitMQ StatefulSet 配置文件
+# =============================================================================
+# 本文件是 RabbitMQ 集群在 Kubernetes 中的核心部署配置
+# 使用 StatefulSet 而非 Deployment 的原因：
+#   1. 稳定的网络标识 - 每个 Pod 有固定的hostname (rabbitmq-server-0/1/2)
+#   2. 稳定的持久存储 - 每个 Pod 有独立的 PVC
+#   3. 有序的部署和扩缩容 - Pod 按顺序启动，适合有状态应用
+#
+# 核心概念解释：
+#   - StatefulSet: 有状态副本集，确保 Pod 顺序和唯一性
+#   - Headless Service: 无头服务，让 Pod 可以通过 DNS 直接发现
+#   - PVC: PersistentVolumeClaim，持久化存储声明
+# =============================================================================
+
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: rabbitmq-server
+  namespace: rabbitmq-system
+  labels:
+    app: rabbitmq
+    version: "3.12"
+    environment: production
+spec:
+  # serviceName 必须与 Headless Service 名称一致
+  # 这是 Kubernetes 用来建立 Pod DNS 的关键关联
+  # 关联后，每个 Pod 会有稳定的 DNS: rabbitmq-server-0.rabbitmq-cluster.rabbitmq-system.svc.cluster.local
+  serviceName: rabbitmq-cluster
+
+  # 副本数设置为 3，实现高可用
+  # 生产环境建议至少 3 个节点，遵循 RabbitMQ 最佳实践
+  replicas: 3
+
+  # Pod 管理策略
+  # Parallel: 所有 Pod 并行启动/删除，不等待前一个完成
+  # OrderedReady: 按顺序启动，等待前一个就绪后再启动下一个
+  # 对于 RabbitMQ 集群，Parallel 更适合，因为节点间可以自动发现
+  podManagementPolicy: Parallel
+
+  # 更新策略
+  # RollingUpdate: 滚动更新，逐个替换 Pod
+  # OnDelete: 删除 Pod 时才更新，适用于需要手动控制更新的场景
+  updateStrategy:
+    type: RollingUpdate
+
+  # 选择器 - 必须匹配 template 中的 labels
+  # 用于确定哪些 Pod 属于此 StatefulSet
+  selector:
+    matchLabels:
+      app: rabbitmq
+
+  template:
+    metadata:
+      labels:
+        app: rabbitmq
+      annotations:
+        # Prometheus 抓取指标配置
+        # Prometheus 通过这些注解发现需要抓取指标的 Pod
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "15692"           # Prometheus 指标端口
+        prometheus.io/path: "/metrics"        # 指标路径
+
+    spec:
+      # 使用专用 ServiceAccount，实现最小权限原则
+      # 不要使用 default ServiceAccount，避免权限过大
+      serviceAccountName: rabbitmq
+
+      # 优雅终止时间
+      # RabbitMQ 需要时间处理正在处理的消息和同步数据
+      # 30秒是生产环境的推荐值，太短可能导致消息丢失
+      terminationGracePeriodSeconds: 30
+
+      containers:
+      # =======================================================================
+      # RabbitMQ 主容器
+      # =======================================================================
+      - name: rabbitmq
+        # 使用 management 镜像，包含管理界面
+        # 镜像地址默认使用 Docker Hub
+        image: rabbitmq:3.12-management
+
+        # 镜像拉取策略
+        # IfNotPresent: 本地有则用本地，减少拉取时间
+        # Always: 每次都拉取最新版本
+        # Never: 从不拉取，只用本地
+        imagePullPolicy: IfNotPresent
+
+        ports:
+        # -----------------------------------------------------------------------
+        # RabbitMQ 端口说明
+        # -----------------------------------------------------------------------
+        # AMQP 5672: 主要消息队列协议端口，客户端连接使用
+        # Management 15672: Web 管理界面和 HTTP API 端口
+        # EPMD 4369: Erlang Port Mapper Daemon，用于集群节点发现
+        # Cluster 25672: 集群内部通信端口，用于节点间数据同步
+        # Prometheus 15692: Prometheus 监控指标抓取端口
+        # Stream 5552: RabbitMQ Stream 协议端口（新功能）
+        # -----------------------------------------------------------------------
+        - name: amqp
+          containerPort: 5672
+          protocol: TCP
+        - name: management
+          containerPort: 15672
+          protocol: TCP
+        - name: epmd
+          containerPort: 4369
+          protocol: TCP
+        - name: cluster
+          containerPort: 25672
+          protocol: TCP
+        - name: prometheus
+          containerPort: 15692
+          protocol: TCP
+        - name: stream
+          containerPort: 5552
+          protocol: TCP
+
+        env:
+        # -----------------------------------------------------------------------
+        # 环境变量配置
+        # 使用 Secret 而非明文配置，符合安全最佳实践
+        # -----------------------------------------------------------------------
+
+        # 默认用户名 - 从 Secret 读取，不在代码中明文存储
+        - name: RABBITMQ_DEFAULT_USER
+          valueFrom:
+            secretKeyRef:
+              name: rabbitmq-secret           # Secret 名称，需提前创建
+              key: RABBITMQ_DEFAULT_USER       # Secret 中的 key 名
+
+        # 默认密码 - 从 Secret 读取
+        - name: RABBITMQ_DEFAULT_PASS
+          valueFrom:
+            secretKeyRef:
+              name: rabbitmq-secret
+              key: RABBITMQ_DEFAULT_PASS
+
+        # Erlang Cookie - 集群认证密钥
+        # 原理：Erlang VM 使用这个 cookie 判断不同节点是否属于同一集群
+        # 所有节点必须使用相同的 cookie 值才能通信
+        # 重要：生产环境务必使用随机生成的强密码，并妥善保管
+        - name: RABBITMQ_ERLANG_COOKIE
+          valueFrom:
+            secretKeyRef:
+              name: rabbitmq-secret
+              key: RABBITMQ_ERLANG_COOKIE
+
+        resources:
+          # -------------------------------------------------------------------
+          # 资源请求和限制
+          #
+          # requests: 调度依据，Kubernetes 据此选择有足够资源的节点
+          # limits: 资源上限，防止单一 Pod 耗尽节点资源
+          #
+          # 原理：
+          #   - CPU requests 影响调度优先级
+          #   - CPU limits 触发 throttling（节流），可能导致性能波动
+          #   - Memory limits 触发 OOM Kill，Pod 会被重启
+          #   - 生产环境建议 limits 设为 requests 的 2-4 倍
+          # -------------------------------------------------------------------
+          requests:
+            cpu: "500m"        # 0.5 个 CPU 核心
+            memory: "1Gi"      # 1GB 内存
+          limits:
+            cpu: "2000m"       # 最多使用 2 个 CPU 核心
+            memory: "2Gi"      # 最多使用 2GB 内存
+
+        # ------------------------------------------------------------------------
+        # 探针配置 - 用于检测 Pod 健康状态
+        #
+        # livenessProbe: 判断容器是否存活，失败会重启容器
+        # readinessProbe: 判断容器是否就绪，失败会从 Service 中摘除
+        # startupProbe: 判断容器是否启动完成，失败会重启容器
+        #
+        # 原理：
+        #   - livenessProbe 在容器启动完成后才激活
+        #   - startupProbe 用于有慢启动应用的健康检查
+        #   - RabbitMQ 启动较慢（约30秒），需要 startupProbe 避免过早检查
+        # ------------------------------------------------------------------------
+
+        # 存活探针 - 使用 rabbitmq-diagnostics 检查端口连通性
+        livenessProbe:
+          exec:
+            command: ['rabbitmq-diagnostics', 'check_port_connectivity']
+          initialDelaySeconds: 60      # 启动后60秒开始检查，给足启动时间
+          periodSeconds: 30            # 每30秒检查一次
+          timeoutSeconds: 10           # 10秒无响应视为失败
+          failureThreshold: 5          # 连续5次失败则重启
+
+        # 就绪探针 - 确保服务真正可用才接收流量
+        readinessProbe:
+          exec:
+            command: ['rabbitmq-diagnostics', 'check_port_connectivity']
+          initialDelaySeconds: 30      # 启动后30秒开始检查
+          periodSeconds: 10            # 每10秒检查一次，更频繁
+          timeoutSeconds: 5            # 5秒无响应视为失败
+          failureThreshold: 3          # 连续3次失败则标记为不可用
+
+        # 启动探针 - 专为慢启动应用设计
+        startupProbe:
+          exec:
+            command: ['rabbitmq-diagnostics', 'check_port_connectivity']
+          initialDelaySeconds: 10      # 启动后10秒开始检查
+          periodSeconds: 10            # 每10秒检查一次
+          timeoutSeconds: 5            # 5秒无响应视为失败
+          failureThreshold: 30         # 30次失败（约5分钟）则重启
+          # 30 * 10秒 = 300秒，给足5分钟启动时间
+
+        volumeMounts:
+        # -----------------------------------------------------------------------
+        # 卷挂载配置
+        # -----------------------------------------------------------------------
+
+        # 数据卷 - 存储 RabbitMQ 消息数据和集群元数据
+        # 原理：RabbitMQ 使用 Mnesia 数据库存储队列、交换机、绑定关系等
+        # 这些数据必须持久化，Pod 重启才不会丢失
+        - name: data
+          mountPath: /var/lib/rabbitmq
+
+        # 配置卷 - 挂载 rabbitmq.conf 和 enabled_plugins
+        # 原理：配置文件在 ConfigMap 中定义，挂载到 /etc/rabbitmq
+        - name: config
+          mountPath: /etc/rabbitmq
+
+        # 日志卷 - 存储 RabbitMQ 日志
+        - name: log
+          mountPath: /var/log/rabbitmq
+
+        envFrom:
+        # 从 ConfigMap 读取环境变量
+        # 适用于非敏感配置，如集群名、端口等
+        - configMapRef:
+            name: rabbitmq-configmap
+
+      # =======================================================================
+      # 卷配置
+      # =======================================================================
+      volumes:
+      # 配置卷 - 使用 ConfigMap 创建
+      # ConfigMap 存储非敏感的配置文件
+      - name: config
+        configMap:
+          name: rabbitmq-configmap
+
+      # 日志卷 - 使用 emptyDir，临时存储
+      # emptyDir: Pod 删除时卷也被删除，适用于临时存储
+      # 生产环境日志应收集到中央日志系统（如 Elasticsearch）
+      - name: log
+        emptyDir: {}
+
+      # =======================================================================
+      # 调度策略 - Pod 反亲和性
+      # =======================================================================
+      # 原理：高可用要求 Pod 分布在不同节点上
+      # 这样即使一个节点故障，其他节点仍能提供服务
+      affinity:
+        podAntiAffinity:
+          # preferredDuringSchedulingIgnoredDuringExecution: 尽量分散，不强制
+          # requiredDuringSchedulingIgnoredDuringExecution: 必须分散，强制要求
+          preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            podAffinityTerm:
+              labelSelector:
+                matchExpressions:
+                - key: app
+                  operator: In
+                  values:
+                  - rabbitmq
+              # topologyKey 指定调度时考虑的故障域
+              # kubernetes.io/hostname: 按节点分散
+              # topology.kubernetes.io/zone: 按可用区分散（更适合跨机房高可用）
+              topologyKey: kubernetes.io/hostname
+
+  # =============================================================================
+  # 持久化存储卷声明模板
+  # =============================================================================
+  # StatefulSet 的核心特性：为每个 Pod 创建独立的持久化存储
+  # 每个 Pod 会有独立的 PVC: data-rabbitmq-server-0, data-rabbitmq-server-1 等
+  # =============================================================================
+  volumeClaimTemplates:
+  - metadata:
+      name: data
+    spec:
+      accessModes:
+        - ReadWriteOnce
+        # ReadWriteOnce: 单节点读写挂载
+        # ReadOnlyMany: 多节点只读挂载（RabbitMQ 不支持）
+        # ReadWriteMany: 多节点读写挂载（需要 NFS 等支持）
+
+      # 存储类名称 - 指定使用哪种存储 provisioner
+      # ---------------------------------------------------------------------------
+      # 本地 Docker Desktop 环境: hostpath
+      # 原理：Docker Desktop 提供的主机路径存储
+      #
+      # GCP GKE 环境: standard-rwo (或 pd-ssd)
+      # 原理：Google Cloud Persistent Disk，网络块存储
+      # ---------------------------------------------------------------------------
+      storageClassName: hostpath
+
+      resources:
+        requests:
+          storage: 10Gi
+          # 请求 10Gi 存储，实际使用按需分配
+          # 建议根据消息量预估存储需求

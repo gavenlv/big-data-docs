@@ -3,6 +3,7 @@
 
 # Log file
 *.log
+*.log.*
 
 # BlueJ files
 *.ctxt
@@ -22,3 +23,70 @@
 # virtual machine crash logs, see http://www.java.com/en/download/help/error_hotspot.xml
 hs_err_pid*
 replay_pid*
+
+# IDE
+.idea/
+*.iml
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# RabbitMQ Mnesia Data (消息队列持久化数据)
+# 包含队列消息、交换机、绑定关系等运行时数据
+rabbitmq/deploy/data1/mnesia/
+rabbitmq/deploy/data2/mnesia/
+rabbitmq/deploy/data3/mnesia/
+
+# Docker Volumes (Docker持久化卷)
+# 容器数据卷存储位置
+rabbitmq/deploy/data1/
+rabbitmq/deploy/data2/
+rabbitmq/deploy/data3/
+
+# Erlang Cookie (集群认证文件)
+# 用于RabbitMQ集群节点间通信认证，不应提交到版本控制
+rabbitmq/deploy/*/.erlang.cookie
+
+# Environment Files (环境配置文件)
+# 可能包含敏感信息的本地环境配置
+*.env
+.env.local
+.env.*.local
+
+# Build Artifacts (构建产物)
+dist/
+build/
+target/
+*.o
+*.so
+*.dylib
+
+# Kubernetes Kubeconfig (kubectl配置文件)
+# 本地K8s配置文件，可能包含多集群配置
+kubeconfig*
+*.kubeconfig
+
+# Terraform State (Terraform状态文件)
+*.tfstate
+*.tfstate.*
+.terraform/
+
+# Secrets and Credentials (密钥和凭据)
+# 不应提交包含密码、API密钥等敏感信息的文件
+secrets/
+credentials/
+*.pem
+*.key
+*.crt
+*.p12
+*.jks
+
+# Local Development Files (本地开发文件)
+# 本地测试和临时文件
+tmp/
+temp/
+*.tmp
+*.bak

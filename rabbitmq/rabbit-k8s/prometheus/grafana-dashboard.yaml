@@ -1,0 +1,119 @@
+# Grafana Dashboard for RabbitMQ
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rabbitmq-grafana-dashboard
+  namespace: monitoring
+  labels:
+    grafana_dashboard: "1"
+data:
+  rabbitmq-dashboard.json: |
+    {
+      "dashboard": {
+        "title": "RabbitMQ Dashboard",
+        "uid": "rabbitmq",
+        "version": 1,
+        "panels": [
+          {
+            "title": "集群概览",
+            "type": "stat",
+            "gridPos": {"h": 6, "w": 6, "x": 0, "y": 0},
+            "targets": [
+              {
+                "expr": "count(rabbitmq_identity_info)",
+                "legendFormat": "节点数"
+              },
+              {
+                "expr": "sum(rabbitmq_queue_messages)",
+                "legendFormat": "总消息数"
+              },
+              {
+                "expr": "sum(rabbitmq_connections)",
+                "legendFormat": "总连接数"
+              }
+            ]
+          },
+          {
+            "title": "内存使用率",
+            "type": "gauge",
+            "gridPos": {"h": 6, "w": 6, "x": 6, "y": 0},
+            "targets": [
+              {
+                "expr": "rabbitmq_process_resident_memory_bytes / rabbitmq_resident_memory_limit",
+                "legendFormat": "{{instance}}"
+              }
+            ],
+            "fieldConfig": {
+              "defaults": {
+                "thresholds": {
+                  "mode": "absolute",
+                  "steps": [
+                    {"color": "green", "value": null},
+                    {"color": "yellow", "value": 0.6},
+                    {"color": "red", "value": 0.8}
+                  ]
+                },
+                "unit": "percentunit"
+              }
+            }
+          },
+          {
+            "title": "队列消息数",
+            "type": "timeseries",
+            "gridPos": {"h": 8, "w": 12, "x": 0, "y": 6},
+            "targets": [
+              {
+                "expr": "rabbitmq_queue_messages{queue=~\"$queue\"}",
+                "legendFormat": "{{queue}}"
+              }
+            ]
+          },
+          {
+            "title": "连接数趋势",
+            "type": "timeseries",
+            "gridPos": {"h": 8, "w": 12, "x": 12, "y": 6},
+            "targets": [
+              {
+                "expr": "rabbitmq_connections",
+                "legendFormat": "{{instance}}"
+              }
+            ]
+          },
+          {
+            "title": "消息速率",
+            "type": "timeseries",
+            "gridPos": {"h": 8, "w": 12, "x": 0, "y": 14},
+            "targets": [
+              {
+                "expr": "rate(rabbitmq_channel_messages_published_total[5m])",
+                "legendFormat": "发布速率"
+              },
+              {
+                "expr": "rate(rabbitmq_channel_messages_delivered_total[5m])",
+                "legendFormat": "消费速率"
+              }
+            ]
+          },
+          {
+            "title": "磁盘空间",
+            "type": "gauge",
+            "gridPos": {"h": 8, "w": 12, "x": 12, "y": 14},
+            "targets": [
+              {
+                "expr": "rabbitmq_disk_space_available_bytes / rabbitmq_disk_space_available_limit",
+                "legendFormat": "{{instance}}"
+              }
+            ]
+          }
+        ],
+        "templating": {
+          "list": [
+            {
+              "name": "queue",
+              "type": "query",
+              "query": "label_values(rabbitmq_queue_messages, queue)"
+            }
+          ]
+        }
+      }
+    }

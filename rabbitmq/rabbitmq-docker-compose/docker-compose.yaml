@@ -1,0 +1,47 @@
+# RabbitMQ Docker Compose 部署
+# 单节点版本，适合开发测试环境
+
+services:
+  rabbitmq:
+    image: rabbitmq:4.2-management
+    container_name: rabbitmq
+    hostname: rabbitmq-node
+    restart: unless-stopped
+    ports:
+      - "5672:5672"     # AMQP协议端口
+      - "15672:15672"   # 管理界面端口
+      - "25672:25672"   # 集群内部通信端口
+      - "4369:4369"     # EPMD端口
+      - "5671:5671"     # AMQPS端口
+    environment:
+      RABBITMQ_DEFAULT_USER: admin
+      RABBITMQ_DEFAULT_PASS: admin123
+      RABBITMQ_DEFAULT_VHOST: /
+      RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: "-rabbit log_levels [{connection,info}]"
+    volumes:
+      - ./data:/var/lib/rabbitmq
+      - ./log:/var/log/rabbitmq
+      - ./conf/rabbitmq.conf:/etc/rabbitmq/rabbitmq.conf:ro
+      - ./conf/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro
+      - ./conf/definitions.json:/etc/rabbitmq/definitions.json:ro
+    networks:
+      - rabbitmq-net
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    deploy:
+      resources:
+        limits:
+          cpus: '2.0'
+          memory: 2G
+        reservations:
+          cpus: '0.5'
+          memory: 512M
+
+networks:
+  rabbitmq-net:
+    driver: bridge
+    name: rabbitmq-network

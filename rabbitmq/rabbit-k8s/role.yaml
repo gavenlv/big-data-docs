@@ -1,0 +1,148 @@
+# =============================================================================
+# RabbitMQ RBAC 配置文件
+# =============================================================================
+# 本文件定义 RabbitMQ 的基于角色的访问控制 (Role-Based Access Control)
+# 包括 Role、ClusterRole、RoleBinding 和 ClusterRoleBinding
+#
+# RBAC 核心概念：
+#   - Role/ClusterRole: 定义一组权限规则
+#   - RoleBinding/ClusterRoleBinding: 将权限绑定到用户/服务账号
+#   - apiGroups: API 组（如 "", "policy", "apps"）
+#   - resources: 资源类型（如 pods, services, configmaps）
+#   - verbs: 操作（如 get, list, watch, create, delete）
+#
+# 安全原则：
+#   - 最小权限原则：只授予必需的权限
+#   - 使用 Role 而非 ClusterRole 限定在命名空间内
+#   - 定期审查权限配置
+# =============================================================================
+
+---
+# =============================================================================
+# Role: 命名空间内的权限
+# =============================================================================
+# Role 定义的权限仅限于 rabbitmq-system 命名空间内
+# 适用于不需要跨命名空间访问的资源
+# =============================================================================
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: rabbitmq
+  namespace: rabbitmq-system
+  labels:
+    app: rabbitmq
+rules:
+  # 端点（Endpoints）访问
+  # 用途：RabbitMQ 使用 Endpoints 实现服务发现
+  # 原理：Service 通过 Endpoints 记录 Pod IP，RabbitMQ 需要读取 Endpoints 获取集群节点信息
+  - apiGroups: [""]
+    resources: ["endpoints"]
+    verbs: ["get"]
+
+  # ConfigMap 管理
+  # 用途：读写 RabbitMQ 配置文件
+  # 注意：生产环境可能只需要 get 和 list，不需要 delete
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+
+  # Service 管理
+  # 用途：RabbitMQ 可能需要创建或修改 Service
+  # 注意：生产环境通常只需要 get 和 list
+  - apiGroups: [""]
+    resources: ["services"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+
+  # Pod 访问
+  # 用途：读取 Pod 状态和日志
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+
+  # Pod 日志访问
+  # 用途：查看 Pod 日志用于调试
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+
+  # Pod 中断预算 (PDB)
+  # 用途：Kubernetes 在节点维护时检查 PDB
+  - apiGroups: ["policy"]
+    resources: ["poddisruptionbudgets"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+
+  # 事件（Events）
+  # 用途：记录和查看集群事件
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["create", "patch"]
+
+---
+# =============================================================================
+# ClusterRole: 集群范围的权限
+# =============================================================================
+# ClusterRole 定义的权限适用于整个集群
+# 用于需要跨命名空间访问的资源，如节点发现
+# =============================================================================
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: rabbitmq
+  labels:
+    app: rabbitmq
+rules:
+  # 节点（Nodes）访问
+  # 用途：RabbitMQ 可以查询节点信息进行调度决策
+  - apiGroups: [""]
+    resources: ["nodes"]
+    verbs: ["get", "list"]
+
+  # Service 发现
+  # 用途：查询集群中所有命名空间的 Service
+  - apiGroups: [""]
+    resources: ["services"]
+    verbs: ["get", "list", "watch"]
+
+---
+# =============================================================================
+# RoleBinding: 将 Role 绑定到 ServiceAccount
+# =============================================================================
+# 将 rabbitmq Role 的权限授予 rabbitmq-system 命名空间中的 rabbitmq ServiceAccount
+# =============================================================================
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: rabbitmq
+  namespace: rabbitmq-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: rabbitmq
+subjects:
+  # ServiceAccount 引用
+  # kind: ServiceAccount 指定绑定类型
+  # name: rabbitmq 是 StatefulSet 中定义的 serviceAccountName
+  # namespace: rabbitmq-system 是 ServiceAccount 所在命名空间
+  - kind: ServiceAccount
+    name: rabbitmq
+    namespace: rabbitmq-system
+
+---
+# =============================================================================
+# ClusterRoleBinding: 将 ClusterRole 绑定到 ServiceAccount
+# =============================================================================
+# 将 rabbitmq ClusterRole 的权限授予 rabbitmq-system 命名空间中的 rabbitmq ServiceAccount
+# 由于 ClusterRole 是集群级别的，绑定后权限也扩展到集群范围
+# =============================================================================
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: rabbitmq
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: rabbitmq
+subjects:
+  - kind: ServiceAccount
+    name: rabbitmq
+    namespace: rabbitmq-system

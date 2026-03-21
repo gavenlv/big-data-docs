@@ -1,0 +1,92 @@
+# RabbitMQ Docker Compose 高可用集群部署
+# 3节点集群，适合生产环境验证
+
+services:
+  rabbitmq1:
+    image: rabbitmq:4.2-management
+    container_name: rabbitmq1
+    hostname: rmq1
+    restart: unless-stopped
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      RABBITMQ_ERLANG_COOKIE: rabbitmq_cluster_secret_cookie_2024
+      RABBITMQ_DEFAULT_USER: admin
+      RABBITMQ_DEFAULT_PASS: admin123
+    volumes:
+      - ./data1:/var/lib/rabbitmq
+      - ./log1:/var/log/rabbitmq
+    networks:
+      - rabbitmq-cluster
+    command: >
+      bash -c "sleep 5 &&
+      rabbitmq-server"
+
+  rabbitmq2:
+    image: rabbitmq:4.2-management
+    container_name: rabbitmq2
+    hostname: rmq2
+    restart: unless-stopped
+    environment:
+      RABBITMQ_ERLANG_COOKIE: rabbitmq_cluster_secret_cookie_2024
+      RABBITMQ_DEFAULT_USER: admin
+      RABBITMQ_DEFAULT_PASS: admin123
+    volumes:
+      - ./data2:/var/lib/rabbitmq
+      - ./log2:/var/log/rabbitmq
+    networks:
+      - rabbitmq-cluster
+    depends_on:
+      - rabbitmq1
+    command: >
+      bash -c "sleep 15 &&
+      rabbitmqctl stop_app &&
+      rabbitmqctl reset &&
+      rabbitmqctl join_cluster rabbit@rmq1 &&
+      rabbitmqctl start_app &&
+      rabbitmq-server"
+
+  rabbitmq3:
+    image: rabbitmq:4.2-management
+    container_name: rabbitmq3
+    hostname: rmq3
+    restart: unless-stopped
+    environment:
+      RABBITMQ_ERLANG_COOKIE: rabbitmq_cluster_secret_cookie_2024
+      RABBITMQ_DEFAULT_USER: admin
+      RABBITMQ_DEFAULT_PASS: admin123
+    volumes:
+      - ./data3:/var/lib/rabbitmq
+      - ./log3:/var/log/rabbitmq
+    networks:
+      - rabbitmq-cluster
+    depends_on:
+      - rabbitmq1
+    command: >
+      bash -c "sleep 20 &&
+      rabbitmqctl stop_app &&
+      rabbitmqctl reset &&
+      rabbitmqctl join_cluster rabbit@rmq1 &&
+      rabbitmqctl start_app &&
+      rabbitmq-server"
+
+  haproxy:
+    image: haproxy:2.8
+    container_name: rabbitmq-haproxy
+    restart: unless-stopped
+    ports:
+      - "5675:5672"
+    volumes:
+      - ./conf/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+    networks:
+      - rabbitmq-cluster
+    depends_on:
+      - rabbitmq1
+      - rabbitmq2
+      - rabbitmq3
+
+networks:
+  rabbitmq-cluster:
+    name: rabbitmq-cluster-network
+    driver: bridge

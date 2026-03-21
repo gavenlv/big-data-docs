@@ -1,0 +1,105 @@
+# =============================================================================
+# RabbitMQ StorageClass 配置文件
+# =============================================================================
+# 本文件定义 RabbitMQ 使用的持久化存储类
+#
+# StorageClass 的作用：
+#   - 动态创建 PersistentVolume (PV)
+#   - 定义存储 provisioner（存储供应器）
+#   - 配置存储参数，如存储类型、复制模式
+#
+# 持久化存储的重要性：
+#   - RabbitMQ 使用 Mnesia 数据库存储元数据
+#   - 消息队列的消息也需要持久化存储
+#   - 没有持久化的 RabbitMQ 在 Pod 重启后会丢失所有数据
+#
+# 本地环境 vs GCP 环境：
+#   - Docker Desktop: 使用 hostpath provisioner
+#   - GCP GKE: 使用 pd.csi.storage.gke.io provisioner
+# =============================================================================
+
+---
+# =============================================================================
+# StorageClass 1: hostpath (本地开发环境)
+# =============================================================================
+# 用途：Docker Desktop 或 Minikube 本地开发环境
+# 原理：使用主机上的目录作为存储
+#
+# 限制：
+#   - 只能在单节点环境使用
+#   - Pod 迁移到其他节点会丢失数据
+#   - 不适合生产环境
+#
+# 注意：Docker Desktop 内置了 hostpath provisioner
+# 如果已存在同名的 StorageClass，可以删除此配置
+# =============================================================================
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: hostpath
+  labels:
+    app: rabbitmq
+    environment: development
+provisioner: docker.io/hostpath
+volumeBindingMode: Immediate
+reclaimPolicy: Delete
+
+---
+# =============================================================================
+# StorageClass 2: standard-rwo (GCP PD 标准盘)
+# =============================================================================
+# 用途：GCP GKE 生产环境，标准性能存储
+#
+# 参数说明：
+#   - provisioner: pd.csi.storage.gke.io (GCP Persistent Disk CSI)
+#   - type: pd-standard (标准盘) 或 pd-ssd (SSD)
+#   - replication-type: regional-pd (区域持久化，在多可用区复制)
+#
+# volumeBindingMode: WaitForFirstConsumer
+#   - 等待 Pod 调度到节点后再创建 PV
+#   - 确保 PV 和 Pod 在同一可用区，优化性能
+#
+# reclaimPolicy: Retain
+#   - 删除 PVC 时保留 PV 和数据
+#   - 生产环境使用 Retain 防止误删数据
+#   - 需要手动删除 PV
+# =============================================================================
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: standard-rwo
+  labels:
+    app: rabbitmq
+    environment: production
+  annotations:
+    # 标记为默认存储类（可选）
+    storageclass.kubernetes.io/is-default-class: "false"
+provisioner: pd.csi.storage.gke.io
+parameters:
+  type: pd-standard
+  replication-type: regional-pd
+volumeBindingMode: WaitForFirstConsumer
+reclaimPolicy: Retain
+allowVolumeExpansion: true
+
+---
+# =============================================================================
+# StorageClass 3: pd-ssd (GCP PD SSD盘)
+# =============================================================================
+# 用途：GCP GKE 高性能需求场景
+# 适用：对延迟敏感的核心业务队列
+# =============================================================================
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: pd-ssd
+  labels:
+    app: rabbitmq
+    environment: production
+provisioner: pd.csi.storage.gke.io
+parameters:
+  type: pd-ssd
+  replication-type: regional-pd
+volumeBindingMode: WaitForFirstConsumer
+reclaimPolicy: Retain
+allowVolumeExpansion: true
