@@ -1000,7 +1000,7 @@ https://rabbitmq.com/perf-test.html
 ### 3.2.2 性能基线
 
 ```
-RabbitMQ 3.12 性能基线（单节点）：
+RabbitMQ 4.2 性能基线（单节点）：
 
 ┌─────────────────────────────────────────────────────────────────┐
 │                    消息处理基线                                   │
@@ -1117,7 +1117,7 @@ Phase 2: 逐节点升级 (1/3 → 2/3 → 3/3)
 │                                                                 │
 │  3. 更新镜像版本                                                 │
 │  kubectl set image statefulset/rabbitmq-server \               │
-│    rabbitmq=rabbitmq:3.13.0-management -n rabbitmq-system       │
+│    rabbitmq=rabbitmq:4.2.0-management -n rabbitmq-system       │
 │                                                                 │
 │  4. 等待新Pod运行                                                │
 │  kubectl rollout status statefulset/rabbitmq-server \          │
@@ -1166,7 +1166,7 @@ kubectl exec -n rabbitmq-system rabbitmq-server-0 -- \
 
 2. 更新镜像版本 (Kubernetes)
 kubectl set image statefulset/rabbitmq-server \
-  rabbitmq=rabbitmq:3.13.0-management \
+  rabbitmq=rabbitmq:4.2.0-management \
   -n rabbitmq-system
 
 3. 验证滚动更新进度
@@ -1185,8 +1185,9 @@ kubectl rollout undo statefulset/rabbitmq-server \
 ┌─────────────────────────────────────────────────────────────────┐
 │  RabbitMQ 版本兼容性规则：                                        │
 │                                                                 │
-│  - 3.11 → 3.12: 完全兼容                                       │
-│  - 3.12 → 3.13: 完全兼容                                       │
+│  - 3.12 → 4.0: 完全兼容                                       │
+│  - 4.0 → 4.1: 完全兼容                                       │
+│  - 4.1 → 4.2: 完全兼容                                       │
 │  - Erlang 版本必须匹配                                          │
 │  - 配置文件格式兼容                                              │
 │                                                                 │
@@ -1212,6 +1213,9 @@ Erlang 版本要求：
 ┌──────────────────┬──────────────────────────────────────────────┐
 │  RabbitMQ 版本   │  最低 Erlang 版本  │  最高 Erlang 版本       │
 ├──────────────────┼──────────────────────────────────────────────┤
+│  4.2.x          │  27.2              │  27.x                   │
+│  4.1.x          │  26.2              │  27.x                   │
+│  4.0.x          │  26.2              │  27.x                   │
 │  3.12.x         │  25.3.2           │  27.x                   │
 │  3.11.x         │  24.3.4          │  26.x                   │
 │  3.10.x         │  23.2            │  25.x                   │
@@ -1220,7 +1224,7 @@ Erlang 版本要求：
 └──────────────────┴──────────────────────────────────────────────┘
 
 Erlang 升级注意事项：
-- RabbitMQ 3.12 需要 Erlang 25.3.2+
+- RabbitMQ 4.2 需要 Erlang 27.2+
 - 升级 Erlang 前先升级 RabbitMQ
 - 使用 rabbitmq-upgrade-preparation 插件辅助
 

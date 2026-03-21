@@ -142,8 +142,8 @@ curl -s -u admin:admin123 http://localhost:15672/api/overview | jq .
 
 输出示例：
 {
-  "rabbitmq_version": "3.12.14",
-  "erlang_version": "25.3.2.15",
+  "rabbitmq_version": "4.2.5",
+  "erlang_version": "27.2.7",
   "cluster_name": "rabbit@rabbitmq-server-0",
   "queue_totals": {
     "messages": 42,
@@ -696,9 +696,9 @@ rabbit@rabbitmq-server-1
 rabbit@rabbitmq-server-2
 
 Versions
-rabbit@rabbitmq-server-0: RabbitMQ 3.12.14
-rabbit@rabbitmq-server-1: RabbitMQ 3.12.14
-rabbit@rabbitmq-server-2: RabbitMQ 3.12.14
+rabbit@rabbitmq-server-0: RabbitMQ 4.2.5
+rabbit@rabbitmq-server-1: RabbitMQ 4.2.5
+rabbit@rabbitmq-server-2: RabbitMQ 4.2.5
 
 2. 检查节点类型
 kubectl exec -n rabbitmq-system rabbitmq-server-0 -- \

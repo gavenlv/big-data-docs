@@ -22,7 +22,7 @@ metadata:
   namespace: rabbitmq-system
   labels:
     app: rabbitmq
-    version: "3.12"
+    version: "4.2"
 data:
   # ============================================================================
   # RabbitMQ 主配置文件 (rabbitmq.conf)

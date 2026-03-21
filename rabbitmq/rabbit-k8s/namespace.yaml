@@ -25,4 +25,4 @@ metadata:
     app: rabbitmq
     environment: production
     # 版本标签，便于追踪
-    version: "3.12"
+    version: "4.2"

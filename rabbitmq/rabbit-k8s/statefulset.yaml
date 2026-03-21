@@ -20,7 +20,7 @@ metadata:
   namespace: rabbitmq-system
   labels:
     app: rabbitmq
-    version: "3.12"
+    version: "4.2"
     environment: production
 spec:
   # serviceName 必须与 Headless Service 名称一致
@@ -78,7 +78,7 @@ spec:
       - name: rabbitmq
         # 使用 management 镜像，包含管理界面
         # 镜像地址默认使用 Docker Hub
-        image: rabbitmq:3.12-management
+        image: rabbitmq:4.2-management
 
         # 镜像拉取策略
         # IfNotPresent: 本地有则用本地，减少拉取时间

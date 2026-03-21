@@ -222,7 +222,7 @@ kubectl logs -n rabbitmq-system rabbitmq-server-0 --previous
 kubectl patch deployment rabbitmq-server -n rabbitmq-system -p '{"spec":{"template":{"spec":{"containers":[{"name":"rabbitmq","imagePullPolicy":"Always"}]}}}}'
 
 # 或手动拉取镜像
-docker pull rabbitmq:3.12-management
+docker pull rabbitmq:4.2-management
 ```
 
 ### 3. 存储问题

@@ -10,7 +10,7 @@
 
 - **Kubernetes**: Docker Desktop 内置 Kubernetes (kubeadm)
 - **kubectl 版本**: 1.34.1
-- **RabbitMQ 版本**: 3.12.14 (management 镜像)
+- **RabbitMQ 版本**: 4.2.5 (management 镜像)
 - **Erlang 版本**: 25.3.2.15
 - **节点数量**: 3
 - **命名空间**: rabbitmq-system

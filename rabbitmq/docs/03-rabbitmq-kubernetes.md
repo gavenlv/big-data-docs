@@ -143,7 +143,7 @@ spec:
     metadata:
       labels:
         app: rabbitmq
-        version: "3.12"
+        version: "4.2"
     spec:
       # 服务账号
       serviceAccountName: rabbitmq
@@ -151,7 +151,7 @@ spec:
       # 初始化容器（如需要）
       initContainers:
         - name: init
-          image: rabbitmq:3.12
+          image: rabbitmq:4.2
           command: ["sh", "-c"]
           args:
             - |
@@ -160,7 +160,7 @@ spec:
       # 主容器
       containers:
         - name: rabbitmq
-          image: rabbitmq:3.12-management
+          image: rabbitmq:4.2-management
           
           ports:
             - name: amqp
@@ -784,7 +784,7 @@ Kubernetes 探针类型：
 ```yaml
 containers:
   - name: rabbitmq
-    image: rabbitmq:3.12-management
+    image: rabbitmq:4.2-management
     
     # 启动探针 - RabbitMQ启动较慢
     startupProbe:

@@ -808,7 +808,7 @@ version: '3.8'
 
 services:
   rabbitmq-1:
-    image: rabbitmq:3.12-management
+    image: rabbitmq:4.2-management
     hostname: rabbitmq-server-0
     environment:
       RABBITMQ_ERLANG_COOKIE: ${RABBITMQ_ERLANG_COOKIE}
@@ -821,7 +821,7 @@ services:
       - ./data1:/var/lib/rabbitmq
 
   rabbitmq-2:
-    image: rabbitmq:3.12-management
+    image: rabbitmq:4.2-management
     hostname: rabbitmq-server-1
     environment:
       RABBITMQ_ERLANG_COOKIE: ${RABBITMQ_ERLANG_COOKIE}
